@@ -3,81 +3,105 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>【WING】-stem separation- Ver.1.14</title>
+<title>【WING】STEM SEPARATOR // Ver.1.14</title>
 <style>
 * { box-sizing: border-box; }
 body {
   margin: 0;
   padding: 16px;
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Segoe UI", Roboto, sans-serif;
-  background-color: #fffbeb;
+  font-family: "SF Mono", "Roboto Mono", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  background-color: #0f1115;
   background-image:
-    radial-gradient(#fde047 2.2px, transparent 2.2px),
-    radial-gradient(#f472b6 2px, #fffbeb 2px);
-  background-size: 28px 28px;
-  background-position: 0 0, 14px 14px;
-  color: #1e1b4b;
+    radial-gradient(#262a33 1.5px, transparent 1.5px),
+    linear-gradient(180deg, #14171d 0%, #090a0d 100%);
+  background-size: 20px 20px, 100% 100%;
+  color: #e2e8f0;
   min-height: 100vh;
 }
 .box {
   max-width: 480px;
   margin: 0 auto;
-  background: rgba(255, 255, 255, 0.94);
-  border: 3px solid #1e1b4b;
-  border-radius: 26px;
-  padding: 18px 16px 22px;
-  box-shadow: 7px 7px 0px #1e1b4b;
+  background: linear-gradient(180deg, #1c2026 0%, #14171c 100%);
+  border: 2px solid #333a45;
+  border-top: 4px solid #f97316;
+  border-radius: 8px;
+  padding: 20px 16px 24px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
+
+/* 無骨・インダストリアル風タイトルヘッダー */
 .app-title {
-  text-align: center;
-  font-size: 1.62rem;
-  line-height: 1.25;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  margin: 0 0 12px;
-  padding: 16px 12px;
-  border-radius: 20px;
-  border: 3.5px solid #1e1b4b;
-  background: linear-gradient(120deg, #ff2a85 0%, #ff8a00 28%, #ffe600 52%, #00d2ff 78%, #9b5de5 100%);
-  box-shadow: 5px 5px 0px #1e1b4b;
-  transform: rotate(-1.2deg);
+  position: relative;
+  text-align: left;
+  margin: 0 0 16px;
+  padding: 16px 16px 14px;
+  border-radius: 4px;
+  border: 1.5px solid #3f4652;
+  border-left: 6px solid #f97316;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.02),
+      rgba(255, 255, 255, 0.02) 6px,
+      transparent 6px,
+      transparent 12px
+    ),
+    linear-gradient(135deg, #111317 0%, #1e2229 100%);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.5);
 }
-.title-rainbow {
-  display: inline-block;
-  background: linear-gradient(90deg, #ffffff 0%, #fff7ed 50%, #fef08a 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: #1e1b4b;
-  -webkit-text-stroke: 1.2px #1e1b4b;
-  paint-order: stroke fill;
-  text-shadow: 2px 2px 0px rgba(255, 255, 255, 0.85);
-}
-.title-accent {
-  display: inline-block;
-  margin-top: 2px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: #1e1b4b;
-  font-size: 1.18rem;
+/* 四隅のビス（ネジ）装飾 */
+.app-title::before,
+.app-title::after {
+  content: "+";
+  position: absolute;
+  right: 8px;
+  font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.03em;
-  background-image: linear-gradient(90deg, #ff5ca8, #ffd166, #06d6a0, #4cc9f0, #c77dff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #525b69;
+  line-height: 1;
+}
+.app-title::before { top: 6px; }
+.app-title::after { bottom: 6px; }
+
+.title-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.title-brand {
+  font-size: 1.85rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #f8fafc;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
+  line-height: 1.1;
+}
+.title-brand span {
+  color: #f97316;
 }
 .title-version {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 2px 12px;
-  border-radius: 999px;
-  background: #1e1b4b;
-  color: #fef08a;
-  font-size: 0.88rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  border: 2px solid #ffffff;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: #090b0e;
+  color: #f97316;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  border: 1px solid #f97316;
 }
+.title-sub {
+  display: block;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2d333d;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
 .auto-save-bar {
   display: flex;
   justify-content: space-between;
@@ -85,119 +109,126 @@ body {
   gap: 10px;
   margin: 0 0 14px;
   padding: 10px 14px;
-  border-radius: 16px;
-  background: #f3e8ff;
-  border: 2.5px solid #1e1b4b;
-  box-shadow: 3px 3px 0px #1e1b4b;
+  border-radius: 4px;
+  background: #12151a;
+  border: 1.5px solid #2e3440;
 }
 .auto-save-label {
-  font-size: 0.9rem;
-  font-weight: 900;
-  color: #1e1b4b;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #cbd5e1;
 }
 .auto-save-btn {
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 2px solid #1e1b4b;
-  box-shadow: 2px 2px 0px #1e1b4b;
-  font-size: 0.85rem;
+  padding: 6px 14px;
+  border-radius: 3px;
+  border: 1.5px solid #475569;
+  font-size: 0.8rem;
   font-weight: 900;
+  letter-spacing: 0.08em;
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease;
+  transition: all 0.12s ease;
 }
 .auto-save-btn.is-on {
-  background: #4ade80;
-  color: #1e1b4b;
+  background: #f97316;
+  color: #090a0d;
+  border-color: #fb923c;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.4);
 }
 .auto-save-btn.is-off {
-  background: #e2e8f0;
-  color: #475569;
+  background: #1e232b;
+  color: #64748b;
+  border-color: #334155;
 }
 .auto-save-btn:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0px 0px 0px #1e1b4b;
+  transform: translateY(1px);
 }
+
 .file-label {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 92px;
+  min-height: 94px;
   padding: 18px 14px;
-  border: 3px dashed #ff4d8d;
-  border-radius: 20px;
-  background: #fff0f6;
-  color: #1e1b4b;
-  font-size: 1.05rem;
+  border: 2px dashed #475569;
+  border-radius: 6px;
+  background: #12151a;
+  color: #f1f5f9;
+  font-size: 0.98rem;
   font-weight: 800;
+  letter-spacing: 0.05em;
   text-align: center;
   cursor: pointer;
-  box-shadow: 4px 4px 0px #ff9ebb;
-  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.12s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 .file-label:hover {
-  background: #ffe3ee;
+  border-color: #f97316;
+  background: #181c23;
 }
 .file-label:active {
-  background: #ffd1e3;
-  transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0px #ff9ebb;
+  background: #0d0f13;
 }
 .file-sub {
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 600;
-  color: #6b21a8;
-  background: #f3e8ff;
-  padding: 3px 10px;
-  border-radius: 999px;
+  color: #94a3b8;
+  background: #1e242d;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid #2e3642;
 }
 input[type="file"] {
   display: none;
 }
+
 .btn {
   display: block;
   width: 100%;
   padding: 16px;
   margin-top: 14px;
-  font-size: 1.08rem;
+  font-size: 1.02rem;
   font-weight: 900;
-  letter-spacing: 0.03em;
-  border: 3px solid #1e1b4b;
-  border-radius: 18px;
-  background: linear-gradient(90deg, #38bdf8 0%, #4ade80 100%);
-  color: #1e1b4b;
-  box-shadow: 5px 5px 0px #1e1b4b;
+  letter-spacing: 0.1em;
+  border: 1.5px solid #fb923c;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #f97316 0%, #c2410c 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 4px 12px rgba(249, 115, 22, 0.3);
   cursor: pointer;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition: filter 0.12s ease, transform 0.1s ease;
 }
 .btn:hover:not(:disabled) {
-  filter: brightness(1.03);
+  filter: brightness(1.08);
 }
 .btn:active:not(:disabled) {
-  transform: translate(4px, 4px);
-  box-shadow: 1px 1px 0px #1e1b4b;
+  transform: translateY(2px);
 }
 .btn:disabled {
-  background: #e2e8f0;
-  color: #64748b;
-  border-color: #94a3b8;
-  box-shadow: 3px 3px 0px #cbd5e1;
+  background: #1e232b;
+  color: #475569;
+  border-color: #2d3440;
+  box-shadow: none;
+  text-shadow: none;
   cursor: not-allowed;
 }
+
 .status {
   margin-top: 14px;
-  padding: 11px 14px;
-  border-radius: 16px;
-  background: #fef9c3;
-  border: 2.5px solid #1e1b4b;
-  box-shadow: 3px 3px 0px #1e1b4b;
-  font-size: 0.9rem;
+  padding: 12px 14px;
+  border-radius: 4px;
+  background: #0b0d10;
+  border: 1.5px solid #2c333f;
+  border-left: 4px solid #38bdf8;
+  font-size: 0.85rem;
   font-weight: 700;
-  color: #1e1b4b;
+  color: #38bdf8;
   word-break: break-all;
 }
+
 #results {
   margin-top: 16px;
   display: grid;
@@ -205,70 +236,73 @@ input[type="file"] {
 }
 .stem {
   padding: 14px 16px;
-  border-radius: 18px;
-  background: #f0f9ff;
-  border: 2.5px solid #1e1b4b;
-  border-left: 9px solid #0ea5e9;
-  box-shadow: 4px 4px 0px #1e1b4b;
+  border-radius: 4px;
+  background: #13171d;
+  border: 1.5px solid #333b48;
+  border-left: 5px solid #f97316;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 .stem-name {
-  font-weight: 900;
-  font-size: 0.98rem;
-  color: #1e1b4b;
+  font-weight: 800;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  color: #f1f5f9;
 }
 .dl-btn {
-  color: #ffffff;
-  background: linear-gradient(90deg, #ff4d8d, #fb923c);
-  border: 2px solid #1e1b4b;
-  box-shadow: 3px 3px 0px #1e1b4b;
-  font-size: 0.88rem;
-  font-weight: 800;
+  color: #090a0d;
+  background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%);
+  border: 1.5px solid #cbd5e1;
+  font-size: 0.84rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
   padding: 9px 14px;
-  border-radius: 12px;
+  border-radius: 4px;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition: filter 0.1s ease, transform 0.1s ease;
+}
+.dl-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 .dl-btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0px #1e1b4b;
+  transform: translateY(1px);
 }
 .dl-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.35;
   pointer-events: none;
-  background: #cbd5e1;
+  background: #1e232b;
   color: #475569;
-  border-color: #94a3b8;
-  box-shadow: none;
+  border-color: #2d3440;
 }
 </style>
 </head>
 <body>
 <div class="box" id="app">
   <header class="app-title">
-    <span class="title-rainbow">【WING】</span><br>
-    <span class="title-accent">-stem separation-</span><br>
-    <span class="title-version">Ver.1.14</span>
+    <div class="title-top-row">
+      <span class="title-brand"><span>[</span>WING<span>]</span></span>
+      <span class="title-version">VER.1.14</span>
+    </div>
+    <span class="title-sub">VOCAL REMOVER // STEM ENGINE</span>
   </header>
   <div class="auto-save-bar">
-    <span class="auto-save-label">💾 完了後の自動保存</span>
+    <span class="auto-save-label">AUTO SAVE</span>
     <button id="autoSaveToggle" type="button" class="auto-save-btn is-on" aria-pressed="true">ON</button>
   </div>
   <label for="audioFile" class="file-label" id="fileLabel">
-    <span>♫♪ 音源ファイルを選択 (タップ) ✨</span>
+    <span>SELECT AUDIO SOURCE (MP3 / WAV)</span>
     <span class="file-sub" id="fileSub">対応形式: MP3 / WAV (自動分割・省メモリ対応)</span>
   </label>
   <input type="file" id="audioFile" accept=".mp3, .wav, audio/mpeg, audio/wav">
-  <button id="runBtn" class="btn" disabled>🎸 伴奏抽出を実行！</button>
-  <div id="status" class="status">MP3 または WAVファイルを選択してください。</div>
+  <button id="runBtn" class="btn" disabled>EXECUTE EXTRACTION</button>
+  <div id="status" class="status">READY: MP3 または WAVファイルを選択してください。</div>
   <div id="results">
     <div class="stem">
-      <span class="stem-name">🎸 伴奏 (Accompaniment)</span>
-      <button id="dl-accompaniment" class="dl-btn" disabled>音声 保存</button>
+      <span class="stem-name">ACCOMPANIMENT (伴奏)</span>
+      <button id="dl-accompaniment" class="dl-btn" disabled>SAVE WAV</button>
     </div>
   </div>
 </div>
