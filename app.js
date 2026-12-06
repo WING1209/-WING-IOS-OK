@@ -3,7 +3,7 @@ const TARGET_SAMPLE_RATE = 44100;
 
 // iOSのメモリピークを抑える軽量出力設定
 const OUTPUT_SAMPLE_RATE = 44100;
-const OUTPUT_CHANNELS = 1;
+const OUTPUT_CHANNELS = 2;
 
 // 自動前後半分割のしきい値（秒）
 // iOSは60秒以上、PC/Androidは150秒以上で自動的に前後半分割＋Workerリフレッシュを行う
