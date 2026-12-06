@@ -2,7 +2,7 @@ const APP_VERSION = "Ver.1.14";
 const TARGET_SAMPLE_RATE = 44100;
 
 // iOSのメモリピークを抑える軽量出力設定
-const OUTPUT_SAMPLE_RATE = 22050;
+const OUTPUT_SAMPLE_RATE = 44100;
 const OUTPUT_CHANNELS = 1;
 
 // 自動前後半分割のしきい値（秒）
