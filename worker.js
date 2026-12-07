@@ -1,4 +1,4 @@
-// WING STEM SEPARATOR Ver.2.02 - 区間ごとに呼ばれ、AIセッションは使い回す（メインスレッド側で定期的にWorkerごと作り直す）
+// WING STEM SEPARATOR Ver.2.04 - 区間ごとに呼ばれ、AIセッションは使い回す（メインスレッド側で定期的にWorkerごと作り直す）
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.mjs";
 
 // iOS Safari でのクラッシュ・WASMメモリ膨張を抑える設定
