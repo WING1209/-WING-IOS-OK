@@ -1,4 +1,4 @@
-// WING STEM SEPARATOR Ver.2.00 - receives one resumable audio segment per message
+// WING STEM SEPARATOR Ver.2.02 - 区間ごとに呼ばれ、AIセッションは使い回す（メインスレッド側で定期的にWorkerごと作り直す）
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.mjs";
 
 // iOS Safari でのクラッシュ・WASMメモリ膨張を抑える設定
@@ -344,14 +344,21 @@ function clampBuffer(buf) {
   }
 }
 
+let sharedSession = null;
+async function getSession() {
+  if (sharedSession) return sharedSession;
+  let modelBytes = await loadAccompanimentModelBytes();
+  postMessage({ type: "progress", message: "AIセッションを初期化中..." });
+  sharedSession = await createSessionFromBytes(modelBytes);
+  modelBytes = null; // 生成直後にJSヒープ側の元バイト配列を破棄し、二重保持を防ぐ
+  return sharedSession;
+}
+
 function yieldForGC(ms = 80) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 self.onmessage = async (e) => {
-  let session = null;
-  let modelBytes = null;
-
   try {
     const { sampleRate, left, right } = e.data;
     const totalLength = left.length;
@@ -359,16 +366,7 @@ self.onmessage = async (e) => {
     const dstLeft = new Float32Array(totalLength);
     const dstRight = new Float32Array(totalLength);
 
-    modelBytes = await loadAccompanimentModelBytes();
-
-    postMessage({
-      type: "progress",
-      message: "AIセッションを初期化中...",
-    });
-
-    session = await createSessionFromBytes(modelBytes);
-    // 【重要】セッション生成直後にJSヒープ側の元バイト配列を即座に破棄し、二重保持を防ぐ
-    modelBytes = null;
+    const session = await getSession();
 
     const inputName = session.inputNames[0];
     const outputName = session.outputNames[0];
@@ -431,9 +429,6 @@ self.onmessage = async (e) => {
       }
     }
 
-    await releaseSession(session);
-    session = null;
-
     clampBuffer(dstLeft);
     clampBuffer(dstRight);
 
@@ -454,8 +449,8 @@ self.onmessage = async (e) => {
       [dstLeft.buffer, dstRight.buffer]
     );
   } catch (err) {
-    await releaseSession(session);
-    modelBytes = null;
+    await releaseSession(sharedSession);
+    sharedSession = null;
     postMessage({
       type: "error",
       message: err?.message || String(err),
