@@ -1,4 +1,4 @@
-// WING STEM SEPARATOR Ver.2.02 - iOS memory-safe edition
+// WING STEM SEPARATOR Ver.2.03 - iOS memory-safe edition
 // 変更点 (2.01 → 2.02):
 //  1) 区間を30秒 → 約8秒（前後1.9秒の文脈つき＝約11.8秒）に細分化。
 //     1区間がモデル1ブロック(約11.89秒)にちょうど収まり、ワーカーのメモリ使用量が最小になる
@@ -6,9 +6,11 @@
 //  3) ワーカーを使い回してモデルの再読込を減らし、RECYCLE_EVERY区間ごとに作り直してWASMメモリを解放
 //  4) 処理中は画面スリープ防止(Wake Lock)。iOSはバックグラウンド化/消灯でタブが破棄されやすい
 //  5) 再読込されても、同じ区間で3回未満の失敗なら自動で続きから再開（無限ループ防止つき）
-const VERSION = "2.02";
+const VERSION = "2.03";
 const RATE = 44100, CORE_SECONDS = 8, CONTEXT_SECONDS = 1.9, MAX_RETRY = 2, RECYCLE_EVERY = 6;
-const MAX_AUTO_TRIES = 3;
+const MAX_AUTO_TRIES = 6;          // 同じ区間で連続失敗してもここまでは自動再開
+const WATCHDOG_MS = 120000;        // この時間、進捗が全く無ければ自動でページ更新
+const MAX_AUTO_RELOADS = 3;        // 自動更新の連続上限（無限ループ防止）
 const DB_NAME = "wing-stem-jobs-v3", DB_VERSION = 1;
 
 const fileInput = document.getElementById("audioFile"), fileSub = document.getElementById("fileSub");
@@ -16,8 +18,30 @@ const runBtn = document.getElementById("runBtn"), statusEl = document.getElement
 const resumeBtn = document.getElementById("resumeBtn"), clearBtn = document.getElementById("clearJobBtn");
 const dlBtn = document.getElementById("dl-accompaniment");
 let selectedFile = null, worker = null, workerUses = 0, running = false, latestDone = null, doneFile = null;
-let wakeLock = null;
-const say = s => { statusEl.textContent = s; };
+let wakeLock = null, lastProgress = Date.now();
+const say = s => { statusEl.textContent = s; lastProgress = Date.now(); };
+
+/* ---------- 異常終了の検知・固まり検知（自動更新） ---------- */
+const FLAG = "wing-running", RELOADS = "wing-reloads";
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
+  del: k => { try { localStorage.removeItem(k); } catch (_) {} }
+};
+let recycleEvery = RECYCLE_EVERY;
+const crashedBefore = !!store.get(FLAG);        // 実行中フラグが残っている＝前回は異常終了
+if (crashedBefore) recycleEvery = 1;            // 安全モード：毎区間ワーカーを作り直す
+function watchdogReload() {
+  const n = +(store.get(RELOADS) || 0);
+  if (n >= MAX_AUTO_RELOADS) { say("応答が止まりました。ブラウザの更新ボタンを押してください。"); return; }
+  store.set(RELOADS, String(n + 1));
+  location.reload();
+}
+setInterval(() => {
+  if (!running) return;
+  store.set(FLAG, String(Date.now()));
+  if (Date.now() - lastProgress > WATCHDOG_MS) watchdogReload();
+}, 5000);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- 画面スリープ防止 ---------- */
@@ -81,7 +105,7 @@ async function eraseJob(id) {
 function killWorker() { if (worker) { try { worker.terminate(); } catch (_) {} worker = null; } workerUses = 0; }
 function infer(left, right, label) {
   return new Promise((resolve, reject) => {
-    if (worker && workerUses >= RECYCLE_EVERY) killWorker();   // WASMメモリを定期的に完全解放
+    if (worker && workerUses >= recycleEvery) killWorker();   // WASMメモリを定期的に完全解放
     if (!worker) worker = new Worker(`worker.js?v=${VERSION}`, { type: "module" });
     workerUses++;
     worker.onmessage = e => {
@@ -180,6 +204,7 @@ function floatsFrom(buffer, n) {
 async function runJob(job) {
   if (running) return;
   running = true; runBtn.disabled = true; resumeBtn.disabled = true; dlBtn.disabled = true;
+  store.set(FLAG, String(Date.now())); lastProgress = Date.now();
   await lockScreen();
   try {
     if (job.state !== "ready" && job.state !== "processing") await prepare(job);
@@ -208,6 +233,7 @@ async function runJob(job) {
       out.left = null; out.right = null;
       await putPart(job.id, i, buf);
       await delSrc(job.id, i);
+      store.set(RELOADS, "0");
       job.completedParts = i + 1; job.tries = 0; job.inflight = -1; job.updatedAt = Date.now();
       await putJob(job);
       say(`自動保存済み ${job.completedParts}/${job.totalParts}`);
@@ -222,7 +248,7 @@ async function runJob(job) {
     killWorker();
     say(`中断：${e.message}。「RESUME SAVED JOB」で続きから再開できます。`);
   } finally {
-    running = false; unlockScreen();
+    running = false; unlockScreen(); store.del(FLAG);
     resumeBtn.disabled = false; runBtn.disabled = !selectedFile;
   }
 }
@@ -309,8 +335,10 @@ clearBtn.addEventListener("click", async () => {
       fileSub.textContent = `前回の音源：${pend.name}`;
       const canAuto = pend.state === "processing" && (pend.tries || 0) < MAX_AUTO_TRIES && pend.totalParts > 0;
       if (canAuto) {
-        say(`再読込を検出（${pend.completedParts}/${pend.totalParts}）。自動で続きから再開します...`);
-        await pause(1200);
+        for (let c = 3; c > 0; c--) {
+          say(`${crashedBefore ? "異常終了を検出。安全モードで" : ""}${c}秒後に自動で続きから再開します（${pend.completedParts}/${pend.totalParts}）`);
+          await pause(1000);
+        }
         runJob(pend);
       } else {
         say(`前回の処理を検出（${pend.completedParts}/${pend.totalParts}）。「RESUME SAVED JOB」を押すと続きから再開します。`);
