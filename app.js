@@ -1,22 +1,38 @@
-// WING STEM SEPARATOR Ver.2.01 - iOS crash-loop fix edition
-// 変更点:
-//  1) 起動時の自動再開を廃止（クラッシュ→再読込→再クラッシュの無限ループを防止）
-//  2) デコードは最初の1回だけ。結果を30秒ごとの小さなInt16データにしてIndexedDBへ保存し、
-//     全体のAudioBufferを破棄。再開時は巨大なデコードをせず、必要な区間だけ読む
-//  3) AudioContext({sampleRate:44100}) でデコード時に直接リサンプル（normalizeの二重コピー廃止）
-//  4) 区間ごとの推論は最大2回まで自動リトライ
-//  5) WAV結合はBlob化して逐次メモリ解放。保存はユーザーのタップで実行（iOSのDL制限対策）
-const VERSION = "2.01";
-const RATE = 44100, CORE_SECONDS = 30, CONTEXT_SECONDS = 2, MAX_RETRY = 2;
+// WING STEM SEPARATOR Ver.2.02 - iOS memory-safe edition
+// 変更点 (2.01 → 2.02):
+//  1) 区間を30秒 → 約8秒（前後1.9秒の文脈つき＝約11.8秒）に細分化。
+//     1区間がモデル1ブロック(約11.89秒)にちょうど収まり、ワーカーのメモリ使用量が最小になる
+//  2) 全体の44.1kHzリサンプル（巨大コピー）を廃止。区間ごとに小さくリサンプル
+//  3) ワーカーを使い回してモデルの再読込を減らし、RECYCLE_EVERY区間ごとに作り直してWASMメモリを解放
+//  4) 処理中は画面スリープ防止(Wake Lock)。iOSはバックグラウンド化/消灯でタブが破棄されやすい
+//  5) 再読込されても、同じ区間で3回未満の失敗なら自動で続きから再開（無限ループ防止つき）
+const VERSION = "2.02";
+const RATE = 44100, CORE_SECONDS = 8, CONTEXT_SECONDS = 1.9, MAX_RETRY = 2, RECYCLE_EVERY = 6;
+const MAX_AUTO_TRIES = 3;
 const DB_NAME = "wing-stem-jobs-v3", DB_VERSION = 1;
 
 const fileInput = document.getElementById("audioFile"), fileSub = document.getElementById("fileSub");
 const runBtn = document.getElementById("runBtn"), statusEl = document.getElementById("status");
 const resumeBtn = document.getElementById("resumeBtn"), clearBtn = document.getElementById("clearJobBtn");
 const dlBtn = document.getElementById("dl-accompaniment");
-let selectedFile = null, worker = null, running = false, latestDone = null, doneFile = null;
+let selectedFile = null, worker = null, workerUses = 0, running = false, latestDone = null, doneFile = null;
+let wakeLock = null;
 const say = s => { statusEl.textContent = s; };
 const pause = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 画面スリープ防止 ---------- */
+async function lockScreen() {
+  try {
+    if (navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch (_) { wakeLock = null; }
+}
+function unlockScreen() { try { wakeLock?.release(); } catch (_) {} wakeLock = null; }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && running) lockScreen();
+});
 
 /* ---------- IndexedDB ---------- */
 function openDb() {
@@ -61,16 +77,17 @@ async function eraseJob(id) {
   d.close();
 }
 
-/* ---------- Worker ---------- */
-function killWorker() { if (worker) { try { worker.terminate(); } catch (_) {} worker = null; } }
+/* ---------- Worker（使い回し＋定期的に作り直し） ---------- */
+function killWorker() { if (worker) { try { worker.terminate(); } catch (_) {} worker = null; } workerUses = 0; }
 function infer(left, right, label) {
   return new Promise((resolve, reject) => {
-    killWorker();
-    worker = new Worker(`worker.js?v=${VERSION}`, { type: "module" });
+    if (worker && workerUses >= RECYCLE_EVERY) killWorker();   // WASMメモリを定期的に完全解放
+    if (!worker) worker = new Worker(`worker.js?v=${VERSION}`, { type: "module" });
+    workerUses++;
     worker.onmessage = e => {
       const d = e.data || {};
       if (d.type === "progress") say(`${label}：${d.message}`);
-      else if (d.type === "done") { const a = d.accompaniment; killWorker(); resolve(a); }
+      else if (d.type === "done") resolve(d.accompaniment);
       else if (d.type === "error") { killWorker(); reject(new Error(d.message || "Worker error")); }
     };
     worker.onerror = e => { killWorker(); reject(new Error(e.message || "Worker停止")); };
@@ -81,7 +98,7 @@ function infer(left, right, label) {
 /* ---------- PCM helpers ---------- */
 const toI16 = v => { v = v > 1 ? 1 : v < -1 ? -1 : v; return v < 0 ? v * 32768 : v * 32767; };
 function pcm16(left, right, from, to) {
-  const n = to - from, out = new Int16Array(n * 2);
+  const n = Math.max(0, to - from), out = new Int16Array(n * 2);
   for (let i = 0; i < n; i++) {
     out[2 * i] = toI16(left[from + i] || 0);
     out[2 * i + 1] = toI16(right[from + i] || 0);
@@ -99,12 +116,18 @@ function wavHeader(n) {
   return b;
 }
 
-/* ---------- デコード（1回だけ）→ 30秒ごとに保存 ---------- */
-async function resampleTo44k(b) {
-  const ctx = new OfflineAudioContext(2, Math.ceil(b.duration * RATE), RATE);
+/* ---------- デコード（1回だけ）→ 区間ごとにリサンプルして保存 ---------- */
+// 元のサンプルレートの小区間だけを44.1kHzへ変換（全体コピーを作らない）
+async function resampleSlice(L, R, sr, from, to, outLen) {
+  const n = to - from;
+  const ctx = new OfflineAudioContext(2, outLen, RATE);
+  const ab = ctx.createBuffer(2, n, sr);
+  ab.copyToChannel(L.subarray(from, to), 0);
+  ab.copyToChannel(R.subarray(from, to), 1);
   const src = ctx.createBufferSource();
-  src.buffer = b; src.connect(ctx.destination); src.start();
-  return await ctx.startRendering();
+  src.buffer = ab; src.connect(ctx.destination); src.start();
+  const r = await ctx.startRendering();
+  return [r.getChannelData(0), r.getChannelData(1)];
 }
 async function prepare(job) {
   if (!(job.file instanceof Blob)) throw Error("元音源が保存されていません。もう一度ファイルを選択してください。");
@@ -117,23 +140,34 @@ async function prepare(job) {
   let buf;
   try { buf = await ctx.decodeAudioData(bytes); }
   finally { bytes = null; try { await ctx.close(); } catch (_) {} }
-  if (buf.sampleRate !== RATE) buf = await resampleTo44k(buf);
 
-  const total = buf.length, core = CORE_SECONDS * RATE, cx = CONTEXT_SECONDS * RATE;
+  const sr = buf.sampleRate, total = buf.length;
+  const coreN = Math.round(CORE_SECONDS * sr), cxN = Math.round(CONTEXT_SECONDS * sr);
+  const coreOut = CORE_SECONDS * RATE;                       // 出力側の1区間の長さ（固定）
+  const totalOut = Math.round(total * RATE / sr);
   const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
-  job.totalParts = Math.ceil(total / core);
+  job.totalParts = Math.ceil(total / coreN);
   job.duration = buf.duration;
+
   for (let i = 0; i < job.totalParts; i++) {
-    const cs = i * core, ce = Math.min(total, cs + core);
-    const is = Math.max(0, cs - cx), ie = Math.min(total, ce + cx), n = ie - is;
-    const seg = new Int16Array(n * 2);          // [左 n個 | 右 n個]
-    for (let k = 0; k < n; k++) { seg[k] = toI16(L[is + k]); seg[n + k] = toI16(R[is + k]); }
-    await putSrc(job.id, i, { cs, ce, is, ie, buffer: seg.buffer });
+    const cs = i * coreN, ce = Math.min(total, cs + coreN);
+    const is = Math.max(0, cs - cxN), ie = Math.min(total, ce + cxN);
+    const outLen = sr === RATE ? ie - is : Math.max(1, Math.round((ie - is) * RATE / sr));
+    const off = sr === RATE ? cs - is : Math.round((cs - is) * RATE / sr);   // 区間内での本体開始位置
+    const len = Math.min(coreOut, totalOut - i * coreOut);                   // 本体の長さ
+    let sl, sr2;
+    if (sr === RATE) { sl = L.subarray(is, ie); sr2 = R.subarray(is, ie); }
+    else [sl, sr2] = await resampleSlice(L, R, sr, is, ie, outLen);
+    const n = sl.length;
+    const seg = new Int16Array(n * 2);                        // [左 n個 | 右 n個]
+    for (let k = 0; k < n; k++) { seg[k] = toI16(sl[k]); seg[n + k] = toI16(sr2[k]); }
+    await putSrc(job.id, i, { n, off, len, buffer: seg.buffer });
     say(`下準備：区間を保存中 ${i + 1}/${job.totalParts}`);
+    await pause(0);
   }
-  buf = null;                                    // 巨大なAudioBufferをここで解放
-  job.file = null;                               // 元ファイルはもう不要（容量節約）
-  job.state = "ready"; job.completedParts = 0;
+  buf = null;                                                // 巨大なAudioBufferをここで解放
+  job.file = null;                                           // 元ファイルはもう不要（容量節約）
+  job.state = "ready"; job.completedParts = 0; job.tries = 0; job.inflight = -1;
   await putJob(job);
 }
 
@@ -146,6 +180,7 @@ function floatsFrom(buffer, n) {
 async function runJob(job) {
   if (running) return;
   running = true; runBtn.disabled = true; resumeBtn.disabled = true; dlBtn.disabled = true;
+  await lockScreen();
   try {
     if (job.state !== "ready" && job.state !== "processing") await prepare(job);
     job.state = "processing"; await putJob(job);
@@ -153,7 +188,12 @@ async function runJob(job) {
     for (let i = job.completedParts; i < job.totalParts; i++) {
       const s = await getSrc(job.id, i);
       if (!s?.buffer) throw Error(`区間 ${i + 1} の保存データがありません`);
-      const n = s.ie - s.is, label = `ブロック ${i + 1}/${job.totalParts}`;
+      const n = s.n, label = `ブロック ${i + 1}/${job.totalParts}`;
+
+      // クラッシュ検知用：この区間を何回始めたかを保存（再読込で落ちた場合に数えられる）
+      job.tries = job.inflight === i ? (job.tries || 0) + 1 : 1;
+      job.inflight = i; await putJob(job);
+
       let out = null, lastErr = null;
       for (let t = 0; t <= MAX_RETRY && !out; t++) {
         try {
@@ -164,15 +204,16 @@ async function runJob(job) {
       }
       if (!out) throw lastErr || Error("推論に失敗しました");
 
-      const buf = pcm16(out.left, out.right, s.cs - s.is, s.ce - s.is);
+      const buf = pcm16(out.left, out.right, s.off, Math.min(s.off + s.len, n));
       out.left = null; out.right = null;
       await putPart(job.id, i, buf);
       await delSrc(job.id, i);
-      job.completedParts = i + 1; job.updatedAt = Date.now();
+      job.completedParts = i + 1; job.tries = 0; job.inflight = -1; job.updatedAt = Date.now();
       await putJob(job);
       say(`自動保存済み ${job.completedParts}/${job.totalParts}`);
-      await pause(150);
+      await pause(100);
     }
+    killWorker();
     job.state = "complete"; await putJob(job);
     latestDone = job; doneFile = await buildWavFile(job);
     dlBtn.disabled = false;
@@ -181,7 +222,8 @@ async function runJob(job) {
     killWorker();
     say(`中断：${e.message}。「RESUME SAVED JOB」で続きから再開できます。`);
   } finally {
-    running = false; resumeBtn.disabled = false; runBtn.disabled = !selectedFile;
+    running = false; unlockScreen();
+    resumeBtn.disabled = false; runBtn.disabled = !selectedFile;
   }
 }
 
@@ -217,7 +259,7 @@ async function start() {
   const job = {
     id: `job-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     name: selectedFile.name, file: selectedFile, totalParts: 0, completedParts: 0,
-    state: "init", createdAt: Date.now()
+    state: "init", createdAt: Date.now(), tries: 0, inflight: -1
   };
   try { await putJob(job); say("元音源を端末内に保存しました。"); await runJob(job); }
   catch (e) { say(`開始エラー：${e.message}`); runBtn.disabled = false; }
@@ -226,6 +268,7 @@ async function resume() {
   if (running) return;
   const job = await pendingJob();
   if (!job) { say("再開できる保存済み処理はありません。"); return; }
+  job.tries = 0;                                 // 手動再開は失敗カウントをリセット
   fileSub.textContent = `再開：${job.name}`;
   await runJob(job);
 }
@@ -252,7 +295,7 @@ clearBtn.addEventListener("click", async () => {
   say("保存データを削除しました。");
 });
 
-/* ---------- 起動（自動再開はしない） ---------- */
+/* ---------- 起動 ---------- */
 (async () => {
   try {
     if (!window.indexedDB) throw Error("IndexedDB非対応");
@@ -264,7 +307,14 @@ clearBtn.addEventListener("click", async () => {
     if (done) { latestDone = done; dlBtn.disabled = false; }
     if (pend) {
       fileSub.textContent = `前回の音源：${pend.name}`;
-      say(`前回の処理を検出（${pend.completedParts}/${pend.totalParts}）。「RESUME SAVED JOB」を押すと続きから再開します。`);
+      const canAuto = pend.state === "processing" && (pend.tries || 0) < MAX_AUTO_TRIES && pend.totalParts > 0;
+      if (canAuto) {
+        say(`再読込を検出（${pend.completedParts}/${pend.totalParts}）。自動で続きから再開します...`);
+        await pause(1200);
+        runJob(pend);
+      } else {
+        say(`前回の処理を検出（${pend.completedParts}/${pend.totalParts}）。「RESUME SAVED JOB」を押すと続きから再開します。`);
+      }
     } else if (done) {
       say("前回の処理は完了済みです。「SAVE WAV」で保存できます。");
     } else {
