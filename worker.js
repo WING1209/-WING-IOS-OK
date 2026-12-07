@@ -1,3 +1,4 @@
+// WING STEM SEPARATOR Ver.2.00 - receives one resumable audio segment per message
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.mjs";
 
 // iOS Safari でのクラッシュ・WASMメモリ膨張を抑える設定
