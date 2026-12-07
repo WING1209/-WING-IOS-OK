@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>【WING】STEM SEPARATOR // Ver.2.03</title>
+<title>【WING】STEM SEPARATOR // Ver.2.04</title>
 <style>
 * { box-sizing: border-box; }
 body {
@@ -284,17 +284,17 @@ input[type="file"] {
   <header class="app-title">
     <div class="title-top-row">
       <span class="title-brand"><span>[</span>WING<span>]</span></span>
-      <span class="title-version">VER.2.03</span>
+      <span class="title-version">VER.2.04</span>
     </div>
     <span class="title-sub">VOCAL REMOVER // STEM ENGINE</span>
   </header>
   <div class="auto-save-bar">
-    <span class="auto-save-label">AUTO SAVE</span>
+    <span class="auto-save-label">AUTO CLEAN // 保存後に全消去</span>
     <button id="autoSaveToggle" type="button" class="auto-save-btn is-on" aria-pressed="true">ON</button>
   </div>
   <label for="audioFile" class="file-label" id="fileLabel">
     <span>SELECT AUDIO SOURCE (MP3 / WAV)</span>
-    <span class="file-sub" id="fileSub">対応形式: MP3 / WAV (約8秒単位・自動保存・再開対応)</span>
+    <span class="file-sub" id="fileSub">対応形式: MP3 / WAV (約8秒単位・自動保存・再開対応・保存後に自動消去)</span>
   </label>
   <input type="file" id="audioFile" accept=".mp3, .wav, audio/mpeg, audio/wav">
   <button id="runBtn" class="btn" disabled>EXECUTE EXTRACTION</button>
@@ -308,6 +308,6 @@ input[type="file"] {
     </div>
   </div>
 </div>
-<script type="module" src="app.js?v=2.03"></script>
+<script type="module" src="app.js?v=2.04"></script>
 </body>
 </html>
