@@ -1,4 +1,9 @@
-// WING STEM SEPARATOR Ver.2.03 - iOS memory-safe edition
+// WING STEM SEPARATOR Ver.2.04 - iOS memory-safe edition
+// 変更点 (2.03 → 2.04):
+//  ・SAVE WAV で保存が終わったら、端末内の完成データ・途中データ(IndexedDB/localStorage等)をすべて削除し、
+//    ページを再読込して「新規画面」に戻す（AUTO CLEAN。ON/OFF切替可・設定は記憶）
+//  ・新しい処理を始める時、前回の完了データが残っていれば先に削除
+//  ・DELETE SAVED JOB も同じ完全消去＋新規画面に統一
 // 変更点 (2.01 → 2.02):
 //  1) 区間を30秒 → 約8秒（前後1.9秒の文脈つき＝約11.8秒）に細分化。
 //     1区間がモデル1ブロック(約11.89秒)にちょうど収まり、ワーカーのメモリ使用量が最小になる
@@ -6,17 +11,20 @@
 //  3) ワーカーを使い回してモデルの再読込を減らし、RECYCLE_EVERY区間ごとに作り直してWASMメモリを解放
 //  4) 処理中は画面スリープ防止(Wake Lock)。iOSはバックグラウンド化/消灯でタブが破棄されやすい
 //  5) 再読込されても、同じ区間で3回未満の失敗なら自動で続きから再開（無限ループ防止つき）
-const VERSION = "2.03";
+const VERSION = "2.04";
 const RATE = 44100, CORE_SECONDS = 8, CONTEXT_SECONDS = 1.9, MAX_RETRY = 2, RECYCLE_EVERY = 6;
 const MAX_AUTO_TRIES = 6;          // 同じ区間で連続失敗してもここまでは自動再開
 const WATCHDOG_MS = 120000;        // この時間、進捗が全く無ければ自動でページ更新
 const MAX_AUTO_RELOADS = 3;        // 自動更新の連続上限（無限ループ防止）
 const DB_NAME = "wing-stem-jobs-v3", DB_VERSION = 1;
+const MODEL_CACHE_NAME = "wing-spleeter-accompaniment-cache-v1"; // worker.js と同じ名前
+const KEEP_MODEL_CACHE = true;     // true: AIモデル(再ダウンロードが重い)は残す / false: モデルも削除
+const CLEAN_KEY = "wing-autoclean";
 
 const fileInput = document.getElementById("audioFile"), fileSub = document.getElementById("fileSub");
 const runBtn = document.getElementById("runBtn"), statusEl = document.getElementById("status");
 const resumeBtn = document.getElementById("resumeBtn"), clearBtn = document.getElementById("clearJobBtn");
-const dlBtn = document.getElementById("dl-accompaniment");
+const dlBtn = document.getElementById("dl-accompaniment"), cleanBtn = document.getElementById("autoSaveToggle");
 let selectedFile = null, worker = null, workerUses = 0, running = false, latestDone = null, doneFile = null;
 let wakeLock = null, lastProgress = Date.now();
 const say = s => { statusEl.textContent = s; lastProgress = Date.now(); };
@@ -265,15 +273,66 @@ async function buildWavFile(job) {
   const name = `${job.name.replace(/\.[^.]+$/, "").trim()}_accompaniment.wav`;
   return new File([wavHeader(size), ...blobs], name, { type: "audio/wav" });
 }
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+// 戻り値: "shared"(共有シートで完了) / "downloaded"(通常ダウンロード) / "cancelled"(キャンセル)
 async function saveFile(file) {
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); say("共有メニューから「ファイルに保存」などを選んでください。"); return; }
-    catch (e) { if (e.name === "AbortError") return; }
+    try { await navigator.share({ files: [file] }); return "shared"; }
+    catch (e) { if (e.name === "AbortError") return "cancelled"; }
   }
   const url = URL.createObjectURL(file), a = document.createElement("a");
   a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  say("WAVを書き出しました。ダウンロード一覧を確認してください。");
+  return "downloaded";
+}
+
+/* ---------- 全データ消去 → 新規画面（再読込でJSメモリも完全に解放） ---------- */
+let autoClean = store.get(CLEAN_KEY) !== "0";                 // 既定はON
+function paintClean() {
+  cleanBtn.textContent = autoClean ? "ON" : "OFF";
+  cleanBtn.className = "auto-save-btn " + (autoClean ? "is-on" : "is-off");
+  cleanBtn.setAttribute("aria-pressed", String(autoClean));
+}
+async function wipeAll() {
+  if (running) return;
+  say("端末内のデータを削除しています...");
+  killWorker(); unlockScreen();
+  try { for (const j of await getJobs()) await eraseJob(j.id); } catch (_) {}
+  // DBそのものも削除（旧版DBも含む）
+  await Promise.all(["wing-stem-jobs-v2", DB_NAME].map(n => new Promise(res => {
+    try { const q = indexedDB.deleteDatabase(n); q.onsuccess = q.onerror = q.onblocked = () => res(); setTimeout(res, 2000); }
+    catch (_) { res(); }
+  })));
+  try {                                                         // Cache Storage（AIモデルは設定により残す）
+    if (window.caches) for (const k of await caches.keys()) if (!KEEP_MODEL_CACHE || k !== MODEL_CACHE_NAME) await caches.delete(k);
+  } catch (_) {}
+  store.del(FLAG); store.del(RELOADS);                          // AUTO CLEAN設定(CLEAN_KEY)は残す
+  try { sessionStorage.clear(); } catch (_) {}
+  selectedFile = null; latestDone = null; doneFile = null; fileInput.value = "";
+  say("削除しました。新規画面に戻ります...");
+  await pause(400);
+  location.reload();
+}
+async function purgeCompleted() {                              // 新規処理の前に、前回の完了データを掃除
+  for (const j of await getJobs()) if (j.state === "complete") await eraseJob(j.id);
+  latestDone = null; doneFile = null; dlBtn.disabled = true;
+}
+async function afterSave(result) {
+  if (result === "cancelled") { say("保存をキャンセルしました。データは残っています（もう一度「SAVE WAV」で保存できます）。"); return; }
+  if (!autoClean) { say(result === "shared" ? "共有メニューから保存しました。" : "WAVを書き出しました。ダウンロード一覧を確認してください。"); return; }
+  if (result === "shared") {
+    say("保存を確認しました。まもなく全データを削除して新規画面に戻ります...");
+    await pause(1000);
+  } else if (isIOS) {
+    // iOSの通常ダウンロードは完了を検知できず、再読込すると中断されるため、本人の確認を待つ
+    await pause(1500);
+    if (!confirm("保存できましたか？\nOKで端末内のデータをすべて削除して新規画面に戻ります。\n（キャンセルするとデータは残ります）")) {
+      say("データを残しました。保存できたら「DELETE SAVED JOB」で削除できます。"); return;
+    }
+  } else {
+    for (let c = 8; c > 0; c--) { say(`WAVを書き出しました。${c}秒後に全データを削除して新規画面に戻ります...`); await pause(1000); }
+  }
+  await wipeAll();
 }
 
 /* ---------- UIイベント ---------- */
@@ -287,7 +346,7 @@ async function start() {
     name: selectedFile.name, file: selectedFile, totalParts: 0, completedParts: 0,
     state: "init", createdAt: Date.now(), tries: 0, inflight: -1
   };
-  try { await putJob(job); say("元音源を端末内に保存しました。"); await runJob(job); }
+  try { await purgeCompleted(); await putJob(job); say("元音源を端末内に保存しました。"); await runJob(job); }
   catch (e) { say(`開始エラー：${e.message}`); runBtn.disabled = false; }
 }
 async function resume() {
@@ -307,19 +366,24 @@ fileInput.addEventListener("change", e => {
 });
 runBtn.addEventListener("click", start);
 resumeBtn.addEventListener("click", resume);
+let saving = false;
 dlBtn.addEventListener("click", async () => {
+  if (saving || running) return;
+  saving = true;
   try {
     if (!doneFile && latestDone) doneFile = await buildWavFile(latestDone);
-    if (doneFile) await saveFile(doneFile);
+    if (!doneFile) return;
+    await afterSave(await saveFile(doneFile));
   } catch (e) { say(`保存エラー：${e.message}`); }
+  finally { saving = false; dlBtn.disabled = !latestDone; }
 });
 clearBtn.addEventListener("click", async () => {
-  if (!confirm("保存済み音源と途中データをすべて削除しますか？")) return;
-  for (const j of await getJobs()) await eraseJob(j.id);
-  selectedFile = null; latestDone = null; doneFile = null; fileInput.value = "";
-  fileSub.textContent = "対応形式: MP3 / WAV"; runBtn.disabled = true; dlBtn.disabled = true;
-  say("保存データを削除しました。");
+  if (running) { say("処理中は削除できません。完了または中断後に押してください。"); return; }
+  if (!confirm("保存済み音源と途中データをすべて削除して、新規画面に戻しますか？")) return;
+  await wipeAll();
 });
+cleanBtn.addEventListener("click", () => { autoClean = !autoClean; store.set(CLEAN_KEY, autoClean ? "1" : "0"); paintClean(); });
+paintClean();
 
 /* ---------- 起動 ---------- */
 (async () => {
